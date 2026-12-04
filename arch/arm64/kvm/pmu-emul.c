@@ -581,6 +581,7 @@ void kvm_pmu_software_increment(struct kvm_vcpu *vcpu, u64 val)
  */
 void kvm_pmu_handle_pmcr(struct kvm_vcpu *vcpu, u64 val)
 {
+	u64 old = __vcpu_sys_reg(vcpu, PMCR_EL0);
 	int i;
 
 	/* Fixup PMCR_EL0 to reconcile the PMU version and the LP bit */
@@ -588,11 +589,15 @@ void kvm_pmu_handle_pmcr(struct kvm_vcpu *vcpu, u64 val)
 		val &= ~ARMV8_PMU_PMCR_LP;
 
 	/* Request a reload of the PMU to enable/disable affected counters */
-	if ((__vcpu_sys_reg(vcpu, PMCR_EL0) ^ val) & ARMV8_PMU_PMCR_E)
+	if ((old ^ val) & ARMV8_PMU_PMCR_E)
 		kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);
 
 	/* The reset bits don't indicate any state, and shouldn't be saved. */
 	__vcpu_assign_sys_reg(vcpu, PMCR_EL0, (val & ~(ARMV8_PMU_PMCR_C | ARMV8_PMU_PMCR_P)));
+
+	/* Changing the event filtering / overflow requires reprogramming events */
+	if ((old ^ val) & ARMV8_PMU_PMCR_DP)
+		kvm_pmu_invalidate_event_mask(vcpu, BIT(ARMV8_PMU_CYCLE_IDX));
 
 	if (val & ARMV8_PMU_PMCR_C)
 		kvm_pmu_set_counter_value(vcpu, ARMV8_PMU_CYCLE_IDX, 0);
@@ -922,6 +927,27 @@ void kvm_vcpu_reload_pmu(struct kvm_vcpu *vcpu)
 	__vcpu_rmw_sys_reg(vcpu, PMCNTENSET_EL0, &=, mask);
 
 	kvm_pmu_reprogram_counter_mask(vcpu, mask);
+}
+
+/*
+ * Invalidates the backing perf events and requests a reload of the PMU to
+ * reprogram them prior to re-entering the guest.
+ */
+void kvm_pmu_invalidate_event_mask(struct kvm_vcpu *vcpu, u64 mask)
+{
+	int i;
+
+	if (!kvm_vcpu_has_pmu(vcpu))
+		return;
+
+	for (i = 0; i < KVM_ARMV8_PMU_MAX_COUNTERS; i++) {
+		if (!(mask & BIT(i)))
+			continue;
+
+		kvm_pmu_stop_counter(kvm_vcpu_idx_to_pmc(vcpu, i));
+	}
+
+	kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);
 }
 
 int kvm_arm_pmu_v3_enable(struct kvm_vcpu *vcpu)
