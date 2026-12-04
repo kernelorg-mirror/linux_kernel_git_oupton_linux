@@ -24,6 +24,10 @@ static void kvm_pmu_create_perf_event(struct kvm_pmc *pmc);
 static void kvm_pmu_release_perf_event(struct kvm_pmc *pmc);
 static bool kvm_pmu_counter_is_enabled(struct kvm_pmc *pmc);
 
+static bool kvm_pmc_counts_at_el0(struct kvm_pmc *pmc);
+static bool kvm_pmc_counts_at_el1(struct kvm_pmc *pmc);
+static bool kvm_pmc_counts_at_el2(struct kvm_pmc *pmc);
+
 bool kvm_supports_guest_pmuv3(void)
 {
 	guard(mutex)(&arm_pmus_lock);
@@ -346,6 +350,24 @@ static void kvm_pmc_disable_perf_event(struct kvm_pmc *pmc)
 		perf_event_disable(pmc->perf_event);
 }
 
+static bool kvm_pmc_event_filter_changed(struct kvm_pmc *pmc)
+{
+	bool exclude_user, exclude_kernel;
+
+	if (!pmc->perf_event)
+		return false;
+
+	if (is_hyp_ctxt(kvm_pmc_to_vcpu(pmc)))
+		exclude_kernel = !kvm_pmc_counts_at_el2(pmc);
+	else
+		exclude_kernel = !kvm_pmc_counts_at_el1(pmc);
+
+	exclude_user = !kvm_pmc_counts_at_el0(pmc);
+
+	return pmc->perf_event->attr.exclude_kernel ^ exclude_kernel ||
+	       pmc->perf_event->attr.exclude_user ^ exclude_user;
+}
+
 void kvm_pmu_reprogram_counter_mask(struct kvm_vcpu *vcpu, u64 val)
 {
 	int i;
@@ -358,6 +380,9 @@ void kvm_pmu_reprogram_counter_mask(struct kvm_vcpu *vcpu, u64 val)
 
 		if (!(val & BIT(i)))
 			continue;
+
+		if (kvm_pmc_event_filter_changed(pmc))
+			kvm_pmu_stop_counter(pmc);
 
 		if (kvm_pmu_counter_is_enabled(pmc))
 			kvm_pmc_enable_perf_event(pmc);
