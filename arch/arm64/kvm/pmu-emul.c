@@ -613,7 +613,7 @@ void kvm_pmu_handle_pmcr(struct kvm_vcpu *vcpu, u64 val)
 		val &= ~ARMV8_PMU_PMCR_LP;
 
 	/* Request a reload of the PMU to enable/disable affected counters */
-	if ((__vcpu_sys_reg(vcpu, PMCR_EL0) ^ val) & ARMV8_PMU_PMCR_E)
+	if ((__vcpu_sys_reg(vcpu, PMCR_EL0) ^ val) & (ARMV8_PMU_PMCR_E | ARMV8_PMU_PMCR_DP))
 		kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);
 
 	/* The reset bits don't indicate any state, and shouldn't be saved. */
