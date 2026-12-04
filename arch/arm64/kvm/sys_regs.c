@@ -3131,6 +3131,7 @@ static bool access_mdcr(struct kvm_vcpu *vcpu,
 			const struct sys_reg_desc *r)
 {
 	u64 hpmn, val, old = __vcpu_sys_reg(vcpu, MDCR_EL2);
+	u64 mask;
 
 	if (!p->is_write) {
 		p->regval = old;
@@ -3150,14 +3151,22 @@ static bool access_mdcr(struct kvm_vcpu *vcpu,
 		u64p_replace_bits(&val, hpmn, MDCR_EL2_HPMN);
 	}
 
+	/* Read back after assignment to get the RESx sanitised view */
 	__vcpu_assign_sys_reg(vcpu, MDCR_EL2, val);
+	val = __vcpu_sys_reg(vcpu, MDCR_EL2);
 
-	/*
-	 * Request a reload of the PMU to enable/disable the counters
-	 * affected by HPME.
-	 */
+	/* Changes to the enable bit can be handled by KVM_REQ_RELOAD_PMU alone */
 	if ((old ^ val) & MDCR_EL2_HPME)
 		kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);
+
+	/*
+	 * Everything else changes the context of the counters and requires
+	 * reprogramming the backing perf events.
+	 */
+	mask = MDCR_EL2_HPMN | MDCR_EL2_HLP | MDCR_EL2_HPMD | MDCR_EL2_HCCD;
+	if ((old ^ val) & mask)
+		kvm_pmu_invalidate_event_mask(vcpu, kvm_pmu_implemented_counter_mask(vcpu));
+
 
 	return true;
 }
