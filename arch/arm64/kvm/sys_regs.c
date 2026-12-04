@@ -3089,6 +3089,10 @@ static unsigned int cnthv_visibility(const struct kvm_vcpu *vcpu,
 	return REG_HIDDEN;
 }
 
+#define MDCR_EL2_PMU_MASK	(MDCR_EL2_HPMN | MDCR_EL2_HPME | \
+				 MDCR_EL2_HPMD | MDCR_EL2_HCCD | \
+				 MDCR_EL2_HLP)
+
 static bool access_mdcr(struct kvm_vcpu *vcpu,
 			struct sys_reg_params *p,
 			const struct sys_reg_desc *r)
@@ -3119,7 +3123,7 @@ static bool access_mdcr(struct kvm_vcpu *vcpu,
 	 * Request a reload of the PMU to enable/disable the counters
 	 * affected by HPME.
 	 */
-	if ((old ^ val) & MDCR_EL2_HPME)
+	if ((old ^ val) & (MDCR_EL2_PMU_MASK))
 		kvm_make_request(KVM_REQ_RELOAD_PMU, vcpu);
 
 	return true;
