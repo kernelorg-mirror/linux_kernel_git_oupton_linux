@@ -581,6 +581,8 @@ void kvm_pmu_software_increment(struct kvm_vcpu *vcpu, u64 val)
  */
 void kvm_pmu_handle_pmcr(struct kvm_vcpu *vcpu, u64 val)
 {
+	unsigned long counters = kvm_pmu_accessible_counter_mask(vcpu) &
+				 ~BIT(ARMV8_PMU_CYCLE_IDX);
 	u64 old = __vcpu_sys_reg(vcpu, PMCR_EL0);
 	int i;
 
@@ -599,17 +601,20 @@ void kvm_pmu_handle_pmcr(struct kvm_vcpu *vcpu, u64 val)
 	if ((old ^ val) & ARMV8_PMU_PMCR_DP)
 		kvm_pmu_invalidate_event_mask(vcpu, BIT(ARMV8_PMU_CYCLE_IDX));
 
+	/*
+	 * Unlike the P bit, LP only affects the 'first range' of counters,
+	 * regardless of EL. Unconditionally mask out the 'second range' of
+	 * counters, i.e. the hyp's counter range.
+	 */
+	if ((old ^ val) & ARMV8_PMU_PMCR_LP)
+		kvm_pmu_invalidate_event_mask(vcpu,
+					      counters & ~kvm_pmu_hyp_counter_mask(vcpu));
+
 	if (val & ARMV8_PMU_PMCR_C)
 		kvm_pmu_set_counter_value(vcpu, ARMV8_PMU_CYCLE_IDX, 0);
 
 	if (val & ARMV8_PMU_PMCR_P) {
-		unsigned long mask = kvm_pmu_implemented_counter_mask(vcpu) &
-				     ~BIT(ARMV8_PMU_CYCLE_IDX);
-
-		if (!vcpu_is_el2(vcpu))
-			mask &= ~kvm_pmu_hyp_counter_mask(vcpu);
-
-		for_each_set_bit(i, &mask, 32)
+		for_each_set_bit(i, &counters, 32)
 			kvm_pmu_set_pmc_value(kvm_vcpu_idx_to_pmc(vcpu, i), 0, true);
 	}
 }
