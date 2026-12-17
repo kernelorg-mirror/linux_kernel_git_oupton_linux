@@ -1384,14 +1384,12 @@ u64 kvm_vcpu_read_pmcr(struct kvm_vcpu *vcpu)
 
 void kvm_pmu_nested_transition(struct kvm_vcpu *vcpu)
 {
-	bool reprogrammed = false;
-	unsigned long mask;
+	unsigned long mask = kvm_pmu_implemented_counter_mask(vcpu);
 	int i;
 
 	if (!vcpu->arch.pmu.created)
 		return;
 
-	mask = __vcpu_sys_reg(vcpu, PMCNTENSET_EL0);
 	for_each_set_bit(i, &mask, 32) {
 		struct kvm_pmc *pmc = kvm_vcpu_idx_to_pmc(vcpu, i);
 
@@ -1400,13 +1398,11 @@ void kvm_pmu_nested_transition(struct kvm_vcpu *vcpu)
 		 * different at EL1 vs. EL2, as we're multiplexing the true EL1
 		 * event filter bit for nested.
 		 */
-		if (kvm_pmc_counts_at_el1(pmc) == kvm_pmc_counts_at_el2(pmc))
-			continue;
-
-		kvm_pmu_create_perf_event(pmc);
-		reprogrammed = true;
+		if (!pmc->perf_event ||
+		    kvm_pmc_counts_at_el1(pmc) == kvm_pmc_counts_at_el2(pmc))
+			__clear_bit(i, &mask);
 	}
 
-	if (reprogrammed)
-		kvm_vcpu_pmu_restore_guest(vcpu);
+	if (mask)
+		kvm_pmu_invalidate_event_mask(vcpu, mask);
 }
