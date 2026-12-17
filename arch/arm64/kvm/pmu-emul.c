@@ -24,6 +24,10 @@ static void kvm_pmu_create_perf_event(struct kvm_pmc *pmc);
 static void kvm_pmu_release_perf_event(struct kvm_pmc *pmc);
 static bool kvm_pmu_counter_is_enabled(struct kvm_pmc *pmc);
 
+static bool kvm_pmc_counts_at_el0(struct kvm_pmc *pmc);
+static bool kvm_pmc_counts_at_el1(struct kvm_pmc *pmc);
+static bool kvm_pmc_counts_at_el2(struct kvm_pmc *pmc);
+
 bool kvm_supports_guest_pmuv3(void)
 {
 	guard(mutex)(&arm_pmus_lock);
@@ -478,6 +482,7 @@ static void kvm_pmu_counter_increment(struct kvm_vcpu *vcpu,
 
 	for_each_set_bit(i, &mask, ARMV8_PMU_CYCLE_IDX) {
 		struct kvm_pmc *pmc = kvm_vcpu_idx_to_pmc(vcpu, i);
+		bool counts_at_elx;
 		u64 type, reg;
 
 		if (!kvm_pmu_counter_is_enabled(pmc))
@@ -487,6 +492,20 @@ static void kvm_pmu_counter_increment(struct kvm_vcpu *vcpu,
 		type = __vcpu_sys_reg(vcpu, counter_index_to_evtreg(i));
 		type &= kvm_pmu_event_mask(vcpu->kvm);
 		if (type != event)
+			continue;
+
+		/*
+		 * Check that the event is configured to count at the
+		 * current EL
+		 */
+		if (!vcpu_mode_priv(vcpu))
+			counts_at_elx = kvm_pmc_counts_at_el0(pmc);
+		else if (vcpu_is_el2(vcpu))
+			counts_at_elx = kvm_pmc_counts_at_el2(pmc);
+		else
+			counts_at_elx = kvm_pmc_counts_at_el1(pmc);
+
+		if (!counts_at_elx)
 			continue;
 
 		/* Increment this counter */
