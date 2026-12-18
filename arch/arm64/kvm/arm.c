@@ -1733,23 +1733,23 @@ static unsigned long system_supported_vcpu_features(struct kvm_vcpu *vcpu)
 		kvm_pkvm_vcpu_allowed_features(vcpu->kvm, &features);
 
 	if (!cpus_have_final_cap(ARM64_HAS_32BIT_EL1))
-		clear_bit(KVM_ARM_VCPU_EL1_32BIT, &features);
+		__clear_bit(KVM_ARM_VCPU_EL1_32BIT, &features);
 
 	if (!kvm_supports_guest_pmuv3()) {
-		clear_bit(KVM_ARM_VCPU_PMU_V3, &features);
-		clear_bit(KVM_ARM_VCPU_PMU_V3_STRICT, &features);
+		__clear_bit(KVM_ARM_VCPU_PMU_V3, &features);
+		__clear_bit(KVM_ARM_VCPU_PMU_V3_STRICT, &features);
 	}
 
 	if (!system_supports_sve())
-		clear_bit(KVM_ARM_VCPU_SVE, &features);
+		__clear_bit(KVM_ARM_VCPU_SVE, &features);
 
 	if (!kvm_has_full_ptr_auth()) {
-		clear_bit(KVM_ARM_VCPU_PTRAUTH_ADDRESS, &features);
-		clear_bit(KVM_ARM_VCPU_PTRAUTH_GENERIC, &features);
+		__clear_bit(KVM_ARM_VCPU_PTRAUTH_ADDRESS, &features);
+		__clear_bit(KVM_ARM_VCPU_PTRAUTH_GENERIC, &features);
 	}
 
 	if (!cpus_have_final_cap(ARM64_HAS_NESTED_VIRT))
-		clear_bit(KVM_ARM_VCPU_HAS_EL2, &features);
+		__clear_bit(KVM_ARM_VCPU_HAS_EL2, &features);
 
 	return features;
 }
